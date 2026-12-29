@@ -43,3 +43,53 @@ jobs:
 
     - name: Run Tests
       run: php artisan test
+
+  frontend-build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+
+    - name: Install npm dependencies
+      run: npm ci
+
+    - name: Build assets
+      run: npm run build
+
+  # Merges Dependabot patch/minor PRs once both jobs above pass; majors stay manual.
+  dependabot-automerge:
+
+    needs: [laravel-tests, frontend-build]
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+    - name: Read update type
+      id: meta
+      uses: dependabot/fetch-metadata@v3
+
+    - name: Approve and merge patch and minor updates
+      # An empty updateType means a dependency was removed or not described; that can hide a major bump, so leave it for review.
+      if: >-
+        contains(fromJSON('["version-update:semver-patch", "version-update:semver-minor"]'), steps.meta.outputs.update-type)
+        && !contains(steps.meta.outputs.updated-dependencies-json, '"updateType":""')
+      run: |
+        gh pr review "$PR_URL" --approve
+        gh pr merge "$PR_URL" --merge --match-head-commit "$HEAD_SHA"
+      env:
+        PR_URL: ${{ github.event.pull_request.html_url }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
